@@ -975,6 +975,11 @@ impl<'ast> Visitor<'ast> for VarDeclaredNamesVisitor<'_> {
         ControlFlow::Continue(())
     }
 
+    fn visit_case(&mut self, node: &'ast crate::statement::Case) -> ControlFlow<Self::BreakTy> {
+        // Only the body can declare names, the condition is an expression.
+        self.visit(node.body())
+    }
+
     fn visit_labelled_item(&mut self, node: &'ast LabelledItem) -> ControlFlow<Self::BreakTy> {
         match node {
             LabelledItem::FunctionDeclaration(_) => ControlFlow::Continue(()),
@@ -1829,6 +1834,11 @@ struct LexicallyScopedDeclarationsVisitor<'a, 'ast>(&'a mut Vec<LexicallyScopedD
 impl<'ast> Visitor<'ast> for LexicallyScopedDeclarationsVisitor<'_, 'ast> {
     type BreakTy = Infallible;
 
+    fn visit_expression(&mut self, _: &'ast Expression) -> ControlFlow<Self::BreakTy> {
+        // Declarations of functions inside of expressions don't belong to this scope.
+        ControlFlow::Continue(())
+    }
+
     // ScriptBody : StatementList
     fn visit_script(&mut self, node: &'ast Script) -> ControlFlow<Self::BreakTy> {
         // 1. Return TopLevelLexicallyScopedDeclarations of StatementList.
@@ -2402,6 +2412,11 @@ impl<'ast> Visitor<'ast> for AnnexBFunctionDeclarationNamesVisitor<'_> {
             .retain(|name| !lexically_declared_names.contains(&(*name, false)));
 
         ControlFlow::Continue(())
+    }
+
+    fn visit_case(&mut self, node: &'ast crate::statement::Case) -> ControlFlow<Self::BreakTy> {
+        // Functions declared inside of the condition don't belong to this scope.
+        self.visit(node.body())
     }
 
     fn visit_try(&mut self, node: &'ast crate::statement::Try) -> ControlFlow<Self::BreakTy> {

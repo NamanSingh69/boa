@@ -540,3 +540,157 @@ fn break_labelled_try_statement() {
         js_str!("foo"),
     )]);
 }
+
+#[test]
+fn switch_case_test_does_not_declare_vars() {
+    run_test_actions([
+        // Parameters of a function in the test of a case belong to that function only.
+        TestAction::assert_eq(
+            indoc! {r#"
+                const id = 1;
+                function check(list) {
+                    switch (true) {
+                        case list.some(({ id }) => id === 2):
+                            return "found, " + id;
+                        default:
+                            return "not found, " + id;
+                    }
+                }
+                check([{ id: 2 }]) + "; " + check([])
+            "#},
+            js_str!("found, 1; not found, 1"),
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    let a = 1;
+                    switch (1) {
+                        case ([a]) => 0:
+                        default:
+                            return a;
+                    }
+                })()
+            "#},
+            1,
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    let a = 1;
+                    switch (1) {
+                        case (() => { var a = 2; return 1; })():
+                            return a;
+                    }
+                })()
+            "#},
+            1,
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    let a = 1;
+                    return eval("switch (true) { case [2].some(a => a === 2): a; }");
+                })()
+            "#},
+            1,
+        ),
+        // `var` declarations in the body of a case are still hoisted.
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    switch (1) {
+                        case 0:
+                            var x;
+                        default:
+                            var y = 2;
+                    }
+                    return typeof x + y;
+                })()
+            "#},
+            js_str!("undefined2"),
+        ),
+    ]);
+}
+
+#[test]
+fn switch_expressions_do_not_declare_lexical_names() {
+    run_test_actions([
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    const id = 1;
+                    switch (true) {
+                        case [{ id: 2 }].some((v) => { const id = v.id; return id === 2; }):
+                            return id;
+                    }
+                })()
+            "#},
+            1,
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    let x = 1;
+                    switch ((() => { let x = 2; class C {} return x; })()) {
+                        case 2:
+                            return x + typeof C;
+                    }
+                })()
+            "#},
+            js_str!("1undefined"),
+        ),
+    ]);
+}
+
+#[test]
+fn switch_case_test_parameter_same_name_as_lexical_declaration() {
+    run_test_actions([TestAction::assert_eq(
+        indoc! {r#"
+            let result = "";
+            {
+                let id = 1;
+                switch (true) {
+                    case [[2]].some(([id]) => id === 2):
+                        let item = "item";
+                        result = item + id;
+                }
+            }
+            switch (true) {
+                case [[3]].some(([value]) => value === 3):
+                    const value = "ok";
+                    result += value;
+            }
+            result
+        "#},
+        js_str!("item1ok"),
+    )]);
+}
+
+#[test]
+#[cfg(feature = "annex-b")]
+fn switch_case_test_does_not_declare_annex_b_functions() {
+    run_test_actions([
+        TestAction::assert_eq(
+            indoc! {r#"
+                switch (1) {
+                    case (() => { { function inner() {} } })():
+                }
+                'inner' in globalThis
+            "#},
+            false,
+        ),
+        // Functions in the body of a case are still hoisted.
+        TestAction::assert_eq(
+            indoc! {r#"
+                (() => {
+                    switch (1) {
+                        case 0:
+                            { function f() {} }
+                    }
+                    return f === undefined;
+                })()
+            "#},
+            true,
+        ),
+    ]);
+}
