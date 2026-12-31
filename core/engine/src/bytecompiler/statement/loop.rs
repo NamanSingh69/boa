@@ -215,8 +215,9 @@ impl ByteCompiler<'_> {
 
         // For let/const with a local identifier binding, emit iterator_value
         // directly into the binding's persistent register to avoid a Move.
-        if let IterableLoopInitializer::Let(Binding::Identifier(ident))
-        | IterableLoopInitializer::Const(Binding::Identifier(ident)) = for_in_loop.initializer()
+        let handler_index = if let IterableLoopInitializer::Let(Binding::Identifier(ident))
+        | IterableLoopInitializer::Const(Binding::Identifier(ident)) =
+            for_in_loop.initializer()
             && let ident = ident.to_js_string(self.interner())
             && let binding = self.lexical_scope.get_identifier_reference(ident)
             && binding.local()
@@ -224,10 +225,12 @@ impl ByteCompiler<'_> {
             let reg = self.register_allocator.alloc_persistent();
             self.local_binding_registers.insert(binding, reg.index());
             self.iterator_value(&reg, true);
+            self.push_handler()
         } else {
             let value = self.register_allocator.alloc();
             self.iterator_value(&value, true);
 
+            let handler_index = self.push_handler();
             match for_in_loop.initializer() {
                 IterableLoopInitializer::Identifier(ident) => {
                     let ident = ident.to_js_string(self.interner());
@@ -266,9 +269,30 @@ impl ByteCompiler<'_> {
             }
 
             self.register_allocator.dealloc(value);
-        }
+            handler_index
+        };
 
         self.compile_stmt(for_in_loop.body(), use_expr, true);
+
+        {
+            let exit = self.jump();
+            self.patch_handler(handler_index);
+
+            // The iterator has to leave the iterator stack before the exception reaches an outer
+            // handler, otherwise a surrounding loop would continue with it. It is not observable
+            // and has no `return` method, so there is no need to close it.
+            let temp = self.register_allocator.alloc();
+            self.bytecode.emit_iterator_stack_empty(temp.variable());
+            let no_iterators = self.jump_if_true(&temp);
+            self.bytecode
+                .emit_iterator_pop(temp.variable(), temp.variable());
+            self.patch_jump(no_iterators);
+            self.register_allocator.dealloc(temp);
+            self.bytecode.emit_re_throw();
+
+            self.patch_jump(exit);
+        }
+
         self.pop_declarative_scope(outer_scope);
 
         self.bytecode.emit_jump(start_address);

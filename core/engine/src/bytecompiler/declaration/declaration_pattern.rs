@@ -279,6 +279,10 @@ impl ByteCompiler<'_> {
         }
     }
 
+    /// Compiles an element of an array pattern.
+    ///
+    /// If the iterator throws, it has to stay on the iterator stack: the handler around the
+    /// elements closes the active iterator, which skips `return` for an iterator that is done.
     fn compile_array_pattern_element(&mut self, element: &ArrayPatternElement, def: BindingOpcode) {
         use ArrayPatternElement::{
             Elision, Pattern, PatternRest, PropertyAccess, PropertyAccessRest, SingleName,
@@ -288,20 +292,20 @@ impl ByteCompiler<'_> {
         match element {
             // ArrayBindingPattern : [ Elision ]
             Elision => {
-                self.iterator_next(true);
+                self.iterator_next(false);
             }
             // SingleNameBinding : BindingIdentifier Initializer[opt]
             SingleName {
                 ident,
                 default_init,
             } => {
-                self.iterator_next(true);
+                self.iterator_next(false);
                 let value = self.register_allocator.alloc();
                 self.bytecode.emit_iterator_done(value.variable());
                 self.if_else(
                     &value,
                     |compiler| compiler.bytecode.emit_store_undefined(value.variable()),
-                    |compiler| compiler.iterator_value(&value, true),
+                    |compiler| compiler.iterator_value(&value, false),
                 );
 
                 if let Some(init) = default_init {
@@ -319,12 +323,12 @@ impl ByteCompiler<'_> {
             } => {
                 let value = self.register_allocator.alloc();
                 self.access_set(Access::Property { access }, |compiler| {
-                    compiler.iterator_next(true);
+                    compiler.iterator_next(false);
                     compiler.bytecode.emit_iterator_done(value.variable());
                     compiler.if_else(
                         &value,
                         |compiler| compiler.bytecode.emit_store_undefined(value.variable()),
-                        |compiler| compiler.iterator_value(&value, true),
+                        |compiler| compiler.iterator_value(&value, false),
                     );
 
                     if let Some(init) = default_init {
@@ -342,13 +346,13 @@ impl ByteCompiler<'_> {
                 pattern,
                 default_init,
             } => {
-                self.iterator_next(true);
+                self.iterator_next(false);
                 let value = self.register_allocator.alloc();
                 self.bytecode.emit_iterator_done(value.variable());
                 self.if_else(
                     &value,
                     |compiler| compiler.bytecode.emit_store_undefined(value.variable()),
-                    |compiler| compiler.iterator_value(&value, true),
+                    |compiler| compiler.iterator_value(&value, false),
                 );
 
                 if let Some(init) = default_init {
