@@ -582,3 +582,187 @@ fn throwing_iterator_in_array_pattern_keeps_the_outer_iterator() {
         TestAction::assert_eq("returns", 3),
     ]);
 }
+
+/// Defines `iterable(name)`, which is never done, and `closed(f)`, which returns the names of the
+/// iterables that were closed while `f` ran.
+const CLOSED_ITERABLES: &str = indoc! {r#"
+    const names = [];
+    const iterable = (name) => ({
+        [Symbol.iterator]: () => ({
+            next: () => ({ value: name, done: false }),
+            return() { names.push(name); return {}; },
+        }),
+    });
+    function closed(f) {
+        names.length = 0;
+        f();
+        return names.join();
+    }
+"#};
+
+#[test]
+fn labelled_break_closes_the_inner_iterators() {
+    run_test_actions([
+        TestAction::run(CLOSED_ITERABLES),
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    outer: for (const a of iterable("a"))
+                        for (const b of iterable("b"))
+                            for (const c of iterable("c")) break outer;
+                })
+            "#},
+            js_str!("c,b,a"),
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    outer: for (const key in { x: 1 })
+                        for (const b of iterable("b"))
+                            for (const key in { y: 1 }) break outer;
+                })
+            "#},
+            js_str!("b"),
+        ),
+        TestAction::assert_eq(
+            r#"closed(() => { outer: while (true) for (const a of iterable("a")) break outer; })"#,
+            js_str!("a"),
+        ),
+        TestAction::assert_eq(
+            r#"closed(() => { outer: { for (const a of iterable("a")) break outer; } })"#,
+            js_str!("a"),
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    outer: switch (1) { case 1: for (const a of iterable("a")) break outer; }
+                })
+            "#},
+            js_str!("a"),
+        ),
+        // Only the inner label belongs to the loop itself.
+        TestAction::assert_eq(
+            r#"closed(() => { outer: inner: for (const a of iterable("a")) break outer; })"#,
+            js_str!("a"),
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    outer: for (const a of iterable("a")) {
+                        try {
+                            for (const b of iterable("b")) {
+                                try { break outer; } finally { names.push("first"); }
+                            }
+                        } finally {
+                            names.push("second");
+                        }
+                    }
+                })
+            "#},
+            js_str!("first,b,second,a"),
+        ),
+        // A jump inside of the loop doesn't close it.
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    let count = 0;
+                    for (const a of iterable("a")) {
+                        inner: { break inner; }
+                        names.push(count);
+                        if (count++ === 1) break;
+                    }
+                })
+            "#},
+            js_str!("0,1,a"),
+        ),
+    ]);
+}
+
+#[test]
+fn labelled_break_keeps_the_later_iterators() {
+    /// Leaves loops with `break outer` and then catches an exception in every iteration of another
+    /// loop.
+    fn caught_after(statement: &str) -> String {
+        format!(
+            indoc! {r#"
+                (() => {{
+                    {}
+                    const values = [];
+                    for (const value of [1, 2, 3]) {{
+                        try {{ throw value; }} catch (error) {{ values.push(error); }}
+                    }}
+                    return values.join();
+                }})()
+            "#},
+            statement
+        )
+    }
+
+    run_test_actions([
+        TestAction::assert_eq(
+            caught_after("outer: for (const a of [1]) for (const b of [1]) break outer;"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after("outer: for (const a of [1]) for (const b in { x: 1 }) break outer;"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after("outer: for (const a in { x: 1 }) for (const b of [1]) break outer;"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after("outer: for (const a in { x: 1 }) for (const b in { y: 1 }) break outer;"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after("outer: while (true) for (const a of [1]) break outer;"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after("outer: { for (const a in { x: 1 }) break outer; }"),
+            js_str!("1,2,3"),
+        ),
+        TestAction::assert_eq(
+            caught_after(
+                "outer: for (const a of [1]) for (const b of [1]) try { break outer; } finally {}",
+            ),
+            js_str!("1,2,3"),
+        ),
+        // The exception closes the iterator of the loop that it leaves.
+        TestAction::run(CLOSED_ITERABLES),
+        TestAction::assert_eq(
+            indoc! {r#"
+                closed(() => {
+                    outer: for (const a of [1]) for (const b of [1]) break outer;
+                    try { for (const c of iterable("c")) throw c; } catch {}
+                })
+            "#},
+            js_str!("c"),
+        ),
+    ]);
+}
+
+#[test]
+fn labelled_break_closes_the_inner_async_iterators() {
+    run_test_actions([
+        TestAction::run(indoc! {r#"
+            const names = [];
+            const iterable = (name) => ({
+                [Symbol.asyncIterator]: () => ({
+                    next: async () => ({ value: name, done: false }),
+                    return: async () => { names.push(name); return {}; },
+                }),
+            });
+            (async () => {
+                outer: for await (const a of iterable("a"))
+                    for await (const b of iterable("b")) break outer;
+                for (const value of [1, 2, 3]) {
+                    try { await Promise.reject(value); } catch (error) { names.push(error); }
+                }
+            })();
+        "#}),
+        TestAction::inspect_context(|context| context.run_jobs().expect("no errors")),
+        TestAction::assert_eq("names.join()", js_str!("b,a,1,2,3")),
+    ]);
+}
