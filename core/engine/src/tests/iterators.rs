@@ -766,3 +766,57 @@ fn labelled_break_closes_the_inner_async_iterators() {
         TestAction::assert_eq("names.join()", js_str!("b,a,1,2,3")),
     ]);
 }
+
+#[test]
+fn throwing_return_method_is_caught_outside_of_its_loop() {
+    /// Runs `statement` in a loop over `["x", "y"]` in which a `catch` adds the error to `names`.
+    fn caught_around(statement: &str) -> String {
+        format!(
+            indoc! {r#"
+                (() => {{
+                    names.length = 0;
+                    outer: for (const value of ["x", "y"]) {{
+                        try {{ {} }} catch (error) {{ names.push(error + value); }}
+                    }}
+                    return names.join();
+                }})()
+            "#},
+            statement
+        )
+    }
+
+    run_test_actions([
+        TestAction::run(indoc! {r#"
+            const names = [];
+            const throwing = {
+                [Symbol.iterator]: () => ({
+                    next: () => ({ value: 1, done: false }),
+                    return() { throw "error "; },
+                }),
+            };
+        "#}),
+        TestAction::assert_eq(
+            caught_around("for (const a of throwing) break;"),
+            js_str!("error x,error y"),
+        ),
+        TestAction::assert_eq(
+            caught_around("for (const a of throwing) break outer;"),
+            js_str!("error x,error y"),
+        ),
+        TestAction::assert_eq(
+            caught_around("for (const a of throwing) continue outer;"),
+            js_str!("error x,error y"),
+        ),
+        TestAction::assert_eq(
+            caught_around("for (const a of throwing) return;"),
+            js_str!("error x,error y"),
+        ),
+        // The `catch` inside of the loop is already left.
+        TestAction::assert_eq(
+            caught_around(
+                r#"for (const a of throwing) try { break outer; } catch { names.push("inner"); }"#,
+            ),
+            js_str!("error x,error y"),
+        ),
+    ]);
+}

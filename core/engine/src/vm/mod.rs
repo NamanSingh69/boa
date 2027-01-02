@@ -668,7 +668,12 @@ impl Vm {
     #[inline]
     pub(crate) fn handle_exception_at(&mut self, pc: u32) -> bool {
         let frame = self.frame_mut();
-        let Some((_, handler)) = frame.code_block().find_handler(pc) else {
+        // A `break`, `continue` or `return` closes the iterators of the loops that it leaves before
+        // it jumps. The handlers inside of a loop whose iterator is gone are already left.
+        let active_iterators = frame.iterators.len();
+        let Some(handler) = frame.code_block().handlers.iter().rev().find(|handler| {
+            handler.contains(pc) && handler.iterator_count as usize <= active_iterators
+        }) else {
             return false;
         };
 
