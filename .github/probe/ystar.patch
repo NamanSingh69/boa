@@ -1,0 +1,12 @@
+diff --git a/core/engine/src/bytecompiler/expression/mod.rs b/core/engine/src/bytecompiler/expression/mod.rs
+index 1a0ce29c..946e6d9b 100644
+--- a/core/engine/src/bytecompiler/expression/mod.rs
++++ b/core/engine/src/bytecompiler/expression/mod.rs
+@@ -234,7 +234,6 @@ impl ByteCompiler<'_> {
+                 } else {
+                     self.push_from_register(dst);
+                 }
+-                self.close_active_iterators();
+ 
+                 self.r#return(ReturnValueLocation::OnStack);
+ 
