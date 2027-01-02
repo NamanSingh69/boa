@@ -1,514 +1,121 @@
-name: Continuous integration
+name: Iterators on three versions
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - 'ci/**'
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 env:
-  W_FLAGS: ${{ '-D warnings' }}
+  FIX: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d'
 
 jobs:
-  fmt:
-    name: Formatting
+  build:
+    name: Build ${{ matrix.v }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-          components: rustfmt
-
-      - name: Format (rustfmt)
-        run: cargo fmt --all --check
-
-  typos:
-    name: Typos
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Check for typos
-        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
-
-  clippy:
-    name: Lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-          components: clippy
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install cargo-workspaces
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cargo-workspaces
-
-      - name: Clippy (All features)
-        run: cargo workspaces exec cargo clippy --all-features --all-targets
-      - name: Clippy (No features)
-        run: cargo workspaces exec cargo clippy --no-default-features --all-targets
-      - name: Clippy (Intl)
-        run: cargo clippy -p boa_engine --features intl
-      - name: Clippy (Annex-B)
-        run: cargo clippy -p boa_engine --features annex-b
-      - name: Clippy (Experimental)
-        run: cargo clippy -p boa_engine --features experimental
-
-  docs:
-    name: Documentation
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      RUSTDOCFLAGS: ${{ '-D warnings' }}
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Generate documentation
-        run: cargo doc -v --document-private-items --all-features
-
-  msrv:
-    name: MSRV
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      # Get the rust_version from the Cargo.toml
-      - name: Get rust_version
-        id: rust_version
-        run: echo "rust_version=$(grep '^rust-version' Cargo.toml | cut -d' ' -f3 | tr -d '"')" >> $GITHUB_OUTPUT
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: ${{ steps.rust_version.outputs.rust_version }}
-
-      - name: Check compilation
-        run: cargo check --all-features --all-targets
-
-  coverage:
-    name: Coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    if: ${{ github.ref == 'refs/heads/main' || github.base_ref == 'main' }}
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    steps:
-      - name: Set environment
-        # Setting `RUSTFLAGS` overrides any flags set on .cargo/config.toml, so we need to
-        # set the target flags instead which are cumulative.
-        # Track https://github.com/rust-lang/cargo/issues/5376
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install cargo-tarpaulin
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cargo-tarpaulin
-
-      - name: Run tarpaulin
-        run: cargo tarpaulin --workspace --features annex-b,intl_bundled,experimental --ignore-tests --engine llvm --timeout 180 --out xml
-
-      - name: Upload to codecov.io
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5
-
-  tests:
-    name: Test
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    env:
-      RUSTUP_WINDOWS_PATH_ADD_BIN: 1
     strategy:
       fail-fast: false
       matrix:
         include:
-          # TODO: Github runners are having availability issues
-          # - os: macos-latest
-          - os: windows-latest
-          - os: ubuntu-26.04-arm
-          - os: ubuntu-latest
+          - { v: base, ref: 'a6e74f1bfaf88f8bf8ed99dc6697ce1bcda9f868' }
+          - { v: head, ref: 'f54c2a5c289921975f47a0552ea55d84bffcf6f7' }
+          - { v: fix, ref: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d' }
+          - { v: rule, ref: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d', patch: rule.patch }
+          - { v: both, ref: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d', patch: 'rule.patch ystar.patch' }
     steps:
-      - name: Set environment
-        if: ${{ matrix.os != 'windows-latest' }}
-        # Setting `RUSTFLAGS` overrides any flags set on .cargo/config.toml, so we need to
-        # set the target flags instead which are cumulative.
-        # Track https://github.com/rust-lang/cargo/issues/5376
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: ci, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: boa, ref: '${{ matrix.ref }}', persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+        with: { toolchain: stable }
+      - name: Build the command line tool
         run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr '[:lower:]' '[:upper:]' | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Set environment
-        if: ${{ matrix.os == 'windows-latest' }}
+          cd boa
+          for p in ${{ matrix.patch }}; do git apply ../ci/.github/probe/$p; done
+          git diff --stat
+          cargo build --profile ci -p boa_cli
+          cp target/ci/boa ../boa-${{ matrix.v }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'bin-${{ matrix.v }}', path: 'boa-${{ matrix.v }}', retention-days: 5 }
+      - name: The iterator tests of the fix on this version
+        if: ${{ !matrix.patch }}
+        shell: bash
         run: |
-          $target = (rustc -vV | Select-String '^host') -replace '^host:\s+', '' | ForEach-Object { $_.ToUpper().Replace('-', '_') }
-          "CARGO_TARGET_${target}_RUSTFLAGS=$env:W_FLAGS" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          cd boa
+          git fetch -q --depth 1 https://github.com/${{ github.repository }} $FIX
+          git checkout -q FETCH_HEAD -- core/engine/src/tests/iterators.rs
+          timeout 2400 cargo test --profile ci -p boa_engine --lib tests::iterators 2>&1 | tee ../tests.txt | tail -150
 
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
+  cases:
+    name: Cases against Node
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: ci, persist-credentials: false }
+      - uses: actions/download-artifact@v5
+        with: { pattern: 'bin-*', merge-multiple: true }
+      - name: Run every case
+        run: |
+          chmod +x boa-*
+          node --version
+          python3 ci/.github/probe/run.py base=./boa-base head=./boa-head fix=./boa-fix rule=./boa-rule both=./boa-both
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-
-      - name: Install Cargo insta
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cargo-insta
-          locked: true
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Build tests
-        run: cargo test --no-run --profile ci
-      # this order is faster according to rust-analyzer
-      - name: Build
-        run: cargo build --all-targets --quiet --profile ci --features annex-b,intl_bundled,experimental,embedded_lz4
-      - name: Install latest nextest
-        uses: taiki-e/install-action@7cb3ba7bc31801346db00d4a6d7008aabab5e986 # nextest
-      - name: Test with nextest
-        run: cargo nextest run --profile ci --cargo-profile ci --features annex-b,intl_bundled,experimental,embedded_lz4
-      - name: Test docs
-        run: cargo test --doc --profile ci --features annex-b,intl_bundled,experimental
-      - name: Test bytecode output
-        run: cargo insta test -p insta-bytecode
-
-  ffi-tests:
-    name: Test FFI
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
+  test262:
+    name: Test262 ${{ matrix.v }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          # TODO: Github runners are having availability issues
-          # - os: macos-latest
-          - os: ubuntu-26.04-arm
-          - os: ubuntu-latest
+          - { v: base, ref: 'a6e74f1bfaf88f8bf8ed99dc6697ce1bcda9f868' }
+          - { v: head, ref: 'f54c2a5c289921975f47a0552ea55d84bffcf6f7' }
+          - { v: fix, ref: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d' }
+          - { v: both, ref: '8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d', patch: 'rule.patch ystar.patch' }
     steps:
-      - name: Set environment
-        # Setting `RUSTFLAGS` overrides any flags set on .cargo/config.toml, so we need to
-        # set the target flags instead which are cumulative.
-        # Track https://github.com/rust-lang/cargo/issues/5376
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: ci, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: boa, ref: '${{ matrix.ref }}', persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+        with: { toolchain: stable }
+      - name: Run Test262
+        shell: bash
         run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr '[:lower:]' '[:upper:]' | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
+          cd boa
+          for p in ${{ matrix.patch }}; do git apply ../ci/.github/probe/$p; done
+          mkdir -p ../out
+          cargo run --release --bin boa_tester -- run -v -o ../out 2>&1 | tail -60
+          find ../out -type f | xargs ls -la
+          cp "$(find ../out -name latest.json | head -1)" ../latest.json
+          mkdir ../up; cp ../latest.json target/release/boa_tester ../up/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 't262-${{ matrix.v }}', path: up, retention-days: 5 }
 
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Check generated C headers
-        run: |
-          cargo run --locked --profile ci -p diplomat-gen
-          git status --short --untracked-files=all -- ffi/boa_ffi/bindings/c/
-          test -z "$(git status --porcelain --untracked-files=all -- ffi/boa_ffi/bindings/c/)"
-
-      - name: Test C bindings
-        run: ./ffi/boa_ffi/tests/c/run.sh --ci
-
-  cross-tests:
-    name: Test
+  compare:
+    name: Compare Test262
+    needs: test262
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    strategy:
-      matrix:
-        include:
-          - target: i686-unknown-linux-gnu
+    timeout-minutes: 15
     steps:
-      - name: Set environment
-        # Setting `RUSTFLAGS` overrides any flags set on .cargo/config.toml, so we need to
-        # set the target flags instead which are cumulative.
-        # Track https://github.com/rust-lang/cargo/issues/5376
+      - uses: actions/download-artifact@v5
+        with: { pattern: 't262-*' }
+      - name: Compare
         run: |
-          target=$(echo ${{ matrix.target }} | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-          target: ${{ matrix.target }}
-
-      - name: Install Cross
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cross
-          git: https://github.com/cross-rs/cross
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Run tests
-        run: |
-          cross test --workspace --target ${{ matrix.target }} \
-            --profile ci \
-            --features annex-b,intl_bundled,experimental \
-            --exclude boa_macros \
-            --exclude boa_macros_tests
-
-  miri:
-    name: Miri
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    steps:
-      - name: Set environment
-        # Setting `RUSTFLAGS` overrides any flags set on .cargo/config.toml, so we need to
-        # set the target flags instead which are cumulative.
-        # Track https://github.com/rust-lang/cargo/issues/5376
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust nightly with miri
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # nightly
-        with:
-          toolchain: nightly
-          components: miri
-
-      - name: Setup miri
-        run: cargo miri setup
-
-      - name: Run miri tests
-        run: cargo miri test --workspace --exclude boa_cli --exclude boa_examples miri
-
-  build-fuzz:
-    name: Fuzzing
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install cargo-fuzz
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cargo-fuzz
-
-      - name: Build fuzz
-        run: cd tests/fuzz && cargo fuzz build -s none --dev
-
-  build-run-examples:
-    name: Build & run examples
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install cargo-workspaces
-        uses: baptiste0928/cargo-install@8195d4f734a149db85385bb4102b42efcd373759 # v3.5.0
-        with:
-          crate: cargo-workspaces
-
-      - name: Build (All features)
-        run: cargo workspaces exec cargo build --all-features --all-targets --profile ci
-      - name: Build (No features)
-        run: cargo workspaces exec cargo build --no-default-features --all-targets --profile ci
-
-      - name: Run examples
-        run: |
-          cd examples
-          cargo run -p boa_examples --bin 2>&1 \
-            | grep -E '^ ' \
-            | xargs -n1 sh -c 'cargo run -p boa_examples --profile ci --bin $0 || exit 255'
-
-  run-semver-check:
-    name: Check SemVer compatibility
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs:
-      - fmt
-      - typos
-      - clippy
-      - docs
-      - msrv
-    steps:
-      - name: Set environment
-        run: |
-          target=$(rustc -vV | awk '/^host/ { print $2 }' | tr [:lower:] [:upper:] | tr '-' '_')
-          echo "CARGO_TARGET_${target}_RUSTFLAGS=$W_FLAGS" >> $GITHUB_ENV
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 8d8d722cbfa64ef37d095f0664f9c1a30f6a2e7d
-          persist-credentials: false
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Check Semver
-        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
-        with:
-          exclude: boa_wintertc,test262 # TODO: remove when both crates are published
+          chmod +x t262-*/boa_tester
+          for v in base head fix both; do echo "== $v"; jq -c '{c, u, r: (.r | del(.s, .t, .f))}' t262-$v/latest.json | cut -c1-900; done
+          for p in "base head" "base fix" "head fix" "fix both"; do
+            set -- $p; echo "===== $1 to $2"
+            ./t262-fix/boa_tester compare t262-$1/latest.json t262-$2/latest.json -m
+            jq -S 'del(.c)' t262-$1/latest.json > a.json; jq -S 'del(.c)' t262-$2/latest.json > b.json
+            if cmp a.json b.json; then echo "every single result is the same"; fi
+          done
